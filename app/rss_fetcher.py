@@ -1,9 +1,17 @@
 import feedparser
+import requests
 from app.config import Config
 from app.utils import logger
 from datetime import datetime
 
 class RSSFetcher:
+    REQUEST_HEADERS = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        )
+    }
+
     @staticmethod
     def fetch_feeds() -> list[dict]:
         """Fetches the latest articles from all configured RSS feeds."""
@@ -11,7 +19,13 @@ class RSSFetcher:
         for source, url in Config.NEWS_SITES_RSS.items():
             logger.info(f"Fetching RSS feed for {source}: {url}")
             try:
-                feed = feedparser.parse(url)
+                response = requests.get(
+                    url,
+                    headers=RSSFetcher.REQUEST_HEADERS,
+                    timeout=15,
+                )
+                response.raise_for_status()
+                feed = feedparser.parse(response.content)
                 if not feed.entries:
                     logger.warning(f"No entries found for {source}")
                     continue

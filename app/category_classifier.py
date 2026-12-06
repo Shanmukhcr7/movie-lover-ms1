@@ -32,7 +32,7 @@ class CategoryClassifier:
                 stream=False
             )
             
-            category = completion.choices[0].message.content.strip()
+            category = (completion.choices[0].message.content or "").strip()
             # Validate
             for valid_cat in Config.CATEGORIES:
                 if valid_cat.lower() in category.lower():

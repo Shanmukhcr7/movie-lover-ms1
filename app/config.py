@@ -6,7 +6,17 @@ load_dotenv()
 class Config:
     NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY")
     NVIDIA_API_BASE = "https://integrate.api.nvidia.com/v1"
-    MODEL_NAME = os.getenv("MODEL_NAME", "nvidia/nemotron-3.5-bolt-e4b")
+    DEFAULT_MODEL_NAME = "nvidia/nemotron-3.5-bolt-e4b"
+    RETIRED_MODELS = {
+        "meta/llama-3.1-70b-instruct",
+        "meta/llama-3.3-70b-instruct",
+    }
+    _env_model = (os.getenv("MODEL_NAME") or "").strip()
+    MODEL_NAME = (
+        DEFAULT_MODEL_NAME
+        if not _env_model or _env_model in RETIRED_MODELS
+        else _env_model
+    )
 
     R2_ACCOUNT_ID = os.getenv("R2_ACCOUNT_ID")
     R2_ACCESS_KEY = os.getenv("R2_ACCESS_KEY")
@@ -30,7 +40,6 @@ class Config:
         "Indian Express": "https://indianexpress.com/feed/",
         "Hindustan Times": "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml",
         "BBC": "http://feeds.bbci.co.uk/news/rss.xml",
-        "Reuters": "https://feeds.reuters.com/reuters/topNews",
         "CNN": "http://rss.cnn.com/rss/edition.rss",
         "Al Jazeera": "https://www.aljazeera.com/xml/rss/all.xml",
         "NYTimes": "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml",

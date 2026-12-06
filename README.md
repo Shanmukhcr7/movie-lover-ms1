@@ -5,7 +5,7 @@ A production-ready Python microservice that automatically fetches trending news 
 ## Features
 - **RSS Fetching:** Pulls latest articles from multiple trusted news sources.
 - **Article Parsing:** Extracts full text and top images using `newspaper3k` (with `BeautifulSoup4` fallback).
-- **AI Rewriting:** Uses `meta/llama-3.3-70b-instruct` via NVIDIA API to professionally rewrite, summarize, generate SEO slugs, and classify categories.
+- **AI Rewriting:** Uses `nvidia/nemotron-3.5-bolt-e4b` (configurable via `MODEL_NAME`) via NVIDIA API to professionally rewrite, summarize, generate SEO slugs, and classify categories.
 - **Image Hosting:** Uploads extracted images to Cloudflare R2 and provides a public CDN URL.
 - **Firestore Integration:** Saves fully structured news documents into `artifacts/default-app-id/news`.
 - **Duplicate Prevention:** Checks Firestore for existing articles by source URL and normalized title.

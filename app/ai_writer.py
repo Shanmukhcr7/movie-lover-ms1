@@ -45,13 +45,16 @@ class AIWriter:
                     stream=False
                 )
                 
-                response_content = completion.choices[0].message.content.strip()
-                
+                response_content = (completion.choices[0].message.content or "").strip()
+
                 # Clean up the response if it contains markdown formatting
                 if response_content.startswith("```json"):
                     response_content = response_content[7:]
+                elif response_content.startswith("```"):
+                    response_content = response_content[3:]
                 if response_content.endswith("```"):
                     response_content = response_content[:-3]
+                response_content = response_content.strip()
                     
                 result = json.loads(response_content)
                 return {
@@ -104,11 +107,14 @@ class AIWriter:
                     stream=False
                 )
                 
-                response_content = completion.choices[0].message.content.strip()
+                response_content = (completion.choices[0].message.content or "").strip()
                 if response_content.startswith("```json"):
                     response_content = response_content[7:]
+                elif response_content.startswith("```"):
+                    response_content = response_content[3:]
                 if response_content.endswith("```"):
                     response_content = response_content[:-3]
+                response_content = response_content.strip()
                     
                 result = json.loads(response_content)
                 indices = result.get("selected_indices", [])
