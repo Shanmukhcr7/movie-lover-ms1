@@ -150,4 +150,70 @@ class AIWriter:
         logger.error("AI top selection failed. Falling back to first few articles.")
         return list(range(min(limit, len(articles))))
 
+    def enrich_movie_metadata(
+        self,
+        title: str,
+        primary_industry: str,
+        raw_description: str = "",
+        existing_genre: str = "",
+    ) -> dict:
+        """
+        Normalizes movie genre, Pan India flag, and concise synopsis when structured APIs
+        (like Wikipedia fallback) omit genre tags.
+        """
+        if not Config.NVIDIA_API_KEY:
+            return {
+                "genre": existing_genre or "Drama",
+                "is_pan_india": False,
+                "description": raw_description,
+            }
+
+        system_prompt = (
+            "You are a film database curator. Based ONLY on the provided movie title, industry, and synopsis, "
+            "return a strictly valid JSON object with:\n"
+            '- "genre": Comma-separated 1 to 3 genres (e.g. "Action, Drama, Thriller").\n'
+            '- "is_pan_india": Boolean true ONLY if it is an Indian film widely known as a multi-language Pan-India theatrical release; otherwise false.\n'
+            '- "description": Clean 2-4 sentence synopsis based strictly on the provided text without hallucinating.\n'
+            "Do not include Markdown blocks like ```json."
+        )
+        user_prompt = (
+            f"Title: {title}\n"
+            f"Primary Industry: {primary_industry}\n"
+            f"Existing Genre: {existing_genre or 'Unknown'}\n"
+            f"Synopsis:\n{(raw_description or '')[:2000]}"
+        )
+
+        try:
+            completion = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                temperature=0.1,
+                max_tokens=400,
+                response_format={"type": "json_object"},
+                stream=False,
+            )
+            response_content = (completion.choices[0].message.content or "").strip()
+            if response_content.startswith("```json"):
+                response_content = response_content[7:]
+            elif response_content.startswith("```"):
+                response_content = response_content[3:]
+            if response_content.endswith("```"):
+                response_content = response_content[:-3]
+            parsed = json.loads(response_content.strip())
+            return {
+                "genre": (existing_genre or parsed.get("genre") or "Drama").strip(),
+                "is_pan_india": bool(parsed.get("is_pan_india", False)),
+                "description": (raw_description or parsed.get("description") or "").strip(),
+            }
+        except Exception as e:
+            logger.warning(f"Movie metadata AI enrichment failed for '{title}': {e}")
+            return {
+                "genre": existing_genre or "Drama",
+                "is_pan_india": False,
+                "description": raw_description,
+            }
+
 ai_writer = AIWriter()

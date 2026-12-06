@@ -2,14 +2,16 @@
 
 ## 1. What This Microservice Is
 
-`news-microservice` (repository: `movie-lover-ms1`) is an autonomous Python content-publishing pipeline built for **Movie Lovers (`movielovers.in`)**.
+`news-microservice` (repository: `movie-lover-ms1`) is an autonomous Python content-publishing pipeline built for **Movie Lovers (`movielovers.in`)**. It runs **two scheduled automations**:
 
-On a fixed daily schedule (and once at startup), it automatically:
-1. Pulls the latest headlines from **14 curated Indian and global RSS news feeds**.
-2. Fetches **live Google Trends** from both the **past 4 hours** and **past 24 hours** (across configured regions such as `IN` and `US`), finds the **common hot topics** active in both windows, and pulls trending news links from Google Trends RSS.
-3. Filters out articles already published in **Firebase Firestore**.
-4. Ranks candidate stories by Google Trends momentum and uses an **NVIDIA NIM LLM** (`nvidia/nemotron-3.5-bolt-e4b` by default) to choose the **top 3 distinct breaking/trending stories**.
-5. Scrapes full article text and lead images (`newspaper3k` with `BeautifulSoup4` fallback), rewrites each article into original SEO-formatted semantic HTML, classifies it into one of 12 site categories, uploads the cover image to **Cloudflare R2**, generates an SEO slug, and publishes the final document directly into **Firestore** (`artifacts/default-app-id/news`).
+1. **Automated News Publisher** (Startup + 9:00 AM, 3:00 PM, 9:00 PM IST):
+   - Pulls the latest headlines from **14 curated Indian and global RSS news feeds**.
+   - Fetches **live Google Trends** from both the **past 4 hours** and **past 24 hours** (across configured regions such as `IN` and `US`), finds the **common hot topics** active in both windows, and pulls trending news links from Google Trends RSS.
+   - Filters out articles already published in **Firebase Firestore**, ranks candidates by Google Trends momentum, uses **NVIDIA NIM** (`nvidia/nemotron-3.5-bolt-e4b`) to pick the **top 3 distinct stories**, scrapes and rewrites them into SEO-formatted semantic HTML, classifies them into 12 categories, uploads cover images to **Cloudflare R2**, and publishes to `artifacts/default-app-id/news`.
+2. **Automated Movie Database Backfill & Midnight Sync** (Startup + 12:00 AM midnight IST daily):
+   - Fetches past and upcoming movies across all major film industries (**Tollywood**, **Bollywood**, **Kollywood**, **Sandalwood**, **Mollywood**, **Hollywood**, plus **Pan India** tagging) from `MOVIE_BACKFILL_FROM` (`2025-01-01` by default) through upcoming releases.
+   - Uses **TMDB API** when `TMDB_API_KEY` is configured, and **Wikipedia + IMDb Suggest + NVIDIA NIM AI enrichment** as an automatic zero-key fallback.
+   - Inserts missing movies into `artifacts/default-app-id/movies`, syncs missing cast members into `artifacts/default-app-id/celebrities`, uploads posters and actor photos to Cloudflare R2, and updates existing movie records when new metadata (OTT platforms, trailers, box office, poster, cast, description) becomes available.
 
 ---
 
@@ -158,7 +160,9 @@ For each of the 3 chosen articles (`process_single_article()` in `app/main.py`):
 | File | Responsibility |
 | :--- | :--- |
 | [app/main.py](app/main.py) | Orchestrates `run_job()` and `process_single_article()` |
-| [app/scheduler.py](app/scheduler.py) | Runs startup job and cron schedule (`9,15,21` IST) via `APScheduler` |
+| [app/scheduler.py](app/scheduler.py) | Runs startup jobs + cron schedules (News: `9,15,21` IST; Movie sync: `00:00` midnight IST) |
+| [app/movie_fetcher.py](app/movie_fetcher.py) | Discovers & enriches past/upcoming movies across 6 industries + Pan India (TMDB primary, Wikipedia + IMDb Suggest fallback) |
+| [app/movie_sync.py](app/movie_sync.py) | Inserts missing movies, syncs cast into `celebrities`, uploads posters to R2, and updates existing movie metadata |
 | [app/config.py](app/config.py) | Loads env vars, RSS sources, Google Trends settings, categories, and retired-model fallback |
 | [app/rss_fetcher.py](app/rss_fetcher.py) | Downloads & parses RSS XML with browser `User-Agent` and 15s timeout |
 | [app/google_trends.py](app/google_trends.py) | Fetches 4h & 24h Google Trends, computes common hot topics, pulls Trends RSS news, scores articles |
@@ -174,7 +178,56 @@ For each of the 3 chosen articles (`process_single_article()` in `app/main.py`):
 
 ---
 
-## 6. Firestore Output Document Schema
+## 6. Movie Automation Flowchart & Schema
+
+```mermaid
+flowchart TD
+    StartMovie(["Midnight Cron 00:00 IST or Startup Sync"]) --> LoadDB["Load Existing Movies & Celebrities Index from Firestore"]
+    LoadDB --> HasTMDB{"TMDB_API_KEY set?"}
+    HasTMDB -->|"Yes"| TMDB["TMDB Discover + Movie Details across 6 Industries (MOVIE_BACKFILL_FROM .. +120d)"]
+    HasTMDB -->|"No"| Wiki["Wikipedia Film Lists + Infobox + IMDb Suggest + AI Genre Enrichment"]
+    TMDB --> LoopMovies["For Each Candidate Movie"]
+    Wiki --> LoopMovies
+    LoopMovies --> Exists{"Exists in Firestore (tmdbId or title)?"}
+    Exists -->|"No (New Movie)"| UploadPoster["Upload Poster to Cloudflare R2 (movies/YYYY-MM/industry/)"]
+    UploadPoster --> SyncCast["Match or Create Cast in artifacts/default-app-id/celebrities"]
+    SyncCast --> InsertMovie["Insert Complete Movie Document into artifacts/default-app-id/movies"]
+    Exists -->|"Yes (Existing Movie)"| CheckMissing{"Missing or Updated Fields (OTT, Box Office, Trailer, Poster, Cast)?"}
+    CheckMissing -->|"Yes"| UpdateMovie["Update Missing/Changed Fields in Firestore"]
+    CheckMissing -->|"No"| SkipMovie(["Skip Unchanged Movie"])
+```
+
+### Movie Document Schema (`artifacts/default-app-id/movies`)
+
+```json
+{
+  "title": "Peddi",
+  "genre": "Action, Drama, Sports",
+  "industry": ["Tollywood"],
+  "releaseDate": "<Firestore Timestamp>",
+  "description": "Synopsis...",
+  "posterUrl": "https://<R2_PUBLIC_URL>/movies/2026-12/tollywood/<uuid>.jpg",
+  "trailerUrl": "https://www.youtube.com/watch?v=...",
+  "languageTrailers": [{ "language": "Telugu", "url": "https://www.youtube.com/watch?v=..." }],
+  "boxOffice": "₹330–336.85 crore",
+  "ottPlatforms": ["Netflix"],
+  "ottLinks": [{ "name": "Netflix", "url": "https://..." }],
+  "cast": [{ "id": "<celebId>", "name": "Ram Charan", "role": "Actor", "imageUrl": "https://..." }],
+  "scheduledPublish": null,
+  "isTopBoxOffice": true,
+  "isPopular": true,
+  "ottPublished": true,
+  "automated": true,
+  "tmdbId": "123456",
+  "sourceUrl": "https://...",
+  "createdAt": "<Firestore SERVER_TIMESTAMP>",
+  "updatedAt": "<Firestore SERVER_TIMESTAMP>"
+}
+```
+
+---
+
+## 7. Firestore News Output Document Schema
 
 Documents are inserted into `artifacts/default-app-id/news`:
 
@@ -206,7 +259,7 @@ Documents are inserted into `artifacts/default-app-id/news`:
 
 ---
 
-## 7. Environment Variables (`app/config.py`)
+## 8. Environment Variables (`app/config.py`)
 
 | Variable | Required | Default | Description |
 | :--- | :--- | :--- | :--- |
@@ -226,3 +279,9 @@ Documents are inserted into `artifacts/default-app-id/news`:
 | `TRENDS_GEOS` | No | `IN,US` | Comma-separated Google Trends country codes |
 | `MAX_TRENDS_ARTICLES_PER_GEO` | No | `10` | Max English news articles pulled per geo from Google Trends RSS |
 | `FETCH_INTERVAL_MINUTES` | No | `60` | Legacy config variable (scheduler uses cron `9,15,21` IST) |
+| `ENABLE_MOVIE_SYNC` | No | `true` | Enable/disable midnight movie backfill & sync job |
+| `MOVIE_SYNC_ON_STARTUP` | No | `true` | Also run movie sync once on startup in addition to 00:00 IST |
+| `TMDB_API_KEY` | No (Recommended) | — | TMDB v3 API key (enables full trailers, OTT providers, and cast headshots; falls back to Wikipedia + IMDb Suggest if unset) |
+| `MOVIE_BACKFILL_FROM` | No | `2025-01-01` | Earliest release date (`YYYY-MM-DD`) for past movie backfill |
+| `MOVIE_SYNC_UPCOMING_DAYS` | No | `120` | Future days window for upcoming movie releases |
+| `MOVIE_MAX_PER_INDUSTRY_PER_RUN` | No | `10` | Max new/updated movies processed per industry per sync cycle |

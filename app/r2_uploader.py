@@ -15,7 +15,7 @@ class R2Uploader:
             region_name='auto'
         )
 
-    def upload_image(self, image_url: str, category: str) -> str:
+    def upload_image(self, image_url: str, category: str, folder_prefix: str = "news") -> str:
         """
         Downloads an image from the given URL and uploads it to Cloudflare R2.
         Returns the public URL if successful, otherwise returns the original image_url.
@@ -26,11 +26,15 @@ class R2Uploader:
         try:
             # Download image
             headers = {'User-Agent': 'Mozilla/5.0'}
-            response = requests.get(image_url, headers=headers, stream=True, timeout=10)
+            response = requests.get(image_url, headers=headers, stream=True, timeout=12)
             response.raise_for_status()
 
             # Determine content type and extension
-            content_type = response.headers.get('content-type', 'image/jpeg')
+            content_type = response.headers.get('content-type', 'image/jpeg').split(';')[0].strip().lower()
+            if not content_type.startswith('image/'):
+                logger.warning(f"Skipping R2 upload for non-image content-type '{content_type}' ({image_url})")
+                return image_url
+
             ext = '.jpg'
             if 'png' in content_type:
                 ext = '.png'
@@ -41,8 +45,9 @@ class R2Uploader:
 
             # Generate unique filename
             date_str = datetime.now().strftime('%Y-%m')
-            safe_category = category.lower().replace(' ', '-')
-            filename = f"news/{date_str}/{safe_category}/{uuid.uuid4().hex}{ext}"
+            safe_prefix = (folder_prefix or "news").strip("/").lower()
+            safe_category = (category or "general").lower().replace(' ', '-')
+            filename = f"{safe_prefix}/{date_str}/{safe_category}/{uuid.uuid4().hex}{ext}"
 
             # Upload to R2
             self.s3_client.upload_fileobj(
@@ -53,7 +58,8 @@ class R2Uploader:
             )
 
             # Return public URL
-            public_url = f"{Config.R2_PUBLIC_URL}/{filename}"
+            base_url = (Config.R2_PUBLIC_URL or "").rstrip("/")
+            public_url = f"{base_url}/{filename}"
             logger.info(f"Successfully uploaded image to R2: {public_url}")
             return public_url
 

@@ -35,6 +35,44 @@ class Config:
     TRENDS_GEOS = [g.strip().upper() for g in os.getenv("TRENDS_GEOS", "IN,US").split(",") if g.strip()]
     MAX_TRENDS_ARTICLES_PER_GEO = int(os.getenv("MAX_TRENDS_ARTICLES_PER_GEO", "10"))
 
+    # Movie Automation Settings
+    ENABLE_MOVIE_SYNC = os.getenv("ENABLE_MOVIE_SYNC", "true").lower() == "true"
+    MOVIE_SYNC_ON_STARTUP = os.getenv("MOVIE_SYNC_ON_STARTUP", "true").lower() == "true"
+    TMDB_API_KEY = os.getenv("TMDB_API_KEY", "").strip()
+    MOVIE_BACKFILL_FROM = os.getenv("MOVIE_BACKFILL_FROM", "2025-01-01")
+    MOVIE_SYNC_UPCOMING_DAYS = int(os.getenv("MOVIE_SYNC_UPCOMING_DAYS", "120"))
+    MOVIE_MAX_PER_INDUSTRY_PER_RUN = int(os.getenv("MOVIE_MAX_PER_INDUSTRY_PER_RUN", "10"))
+
+    MOVIE_INDUSTRIES = {
+        "Tollywood": {"tmdb_lang": "te", "wiki_lang": "Telugu"},
+        "Bollywood": {"tmdb_lang": "hi", "wiki_lang": "Hindi"},
+        "Kollywood": {"tmdb_lang": "ta", "wiki_lang": "Tamil"},
+        "Sandalwood": {"tmdb_lang": "kn", "wiki_lang": "Kannada"},
+        "Mollywood": {"tmdb_lang": "ml", "wiki_lang": "Malayalam"},
+        "Hollywood": {"tmdb_lang": "en", "wiki_lang": "American"},
+    }
+
+    OTT_PROVIDER_ALIASES = {
+        "netflix": "Netflix",
+        "amazon prime video": "Amazon Prime",
+        "amazon video": "Amazon Prime",
+        "amazon prime": "Amazon Prime",
+        "disney plus": "Disney+ Hotstar",
+        "disney+ hotstar": "Disney+ Hotstar",
+        "hotstar": "Disney+ Hotstar",
+        "jiohotstar": "Disney+ Hotstar",
+        "zee5": "Zee5",
+        "sonyliv": "SonyLIV",
+        "sony liv": "SonyLIV",
+        "aha": "Aha",
+        "jiocinema": "JioCinema",
+        "jio cinema": "JioCinema",
+        "sun nxt": "SunNXT",
+        "sunnxt": "SunNXT",
+        "youtube": "YouTube",
+        "youtube movies": "YouTube",
+    }
+
     NEWS_SITES_RSS = {
         "India Today": "https://www.indiatoday.in/rss/home",
         "Times of India": "https://timesofindia.indiatimes.com/rssfeedstopstories.cms",

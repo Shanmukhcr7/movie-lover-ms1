@@ -10,9 +10,10 @@ See [DOCUMENTATION.md](DOCUMENTATION.md) for the full architecture, flowchart, s
 - **Article Parsing:** Extracts full text and top images using `newspaper3k` (with `BeautifulSoup4` fallback).
 - **AI Rewriting:** Uses `nvidia/nemotron-3.5-bolt-e4b` (configurable via `MODEL_NAME`) via NVIDIA API to professionally rewrite, summarize, generate SEO slugs, and classify categories.
 - **Image Hosting:** Uploads extracted images to Cloudflare R2 and provides a public CDN URL.
-- **Firestore Integration:** Saves fully structured news documents into `artifacts/default-app-id/news`.
-- **Duplicate Prevention:** Checks Firestore for existing articles by source URL and normalized title.
-- **Automation:** Uses `APScheduler` to run continuously every X minutes.
+- **Firestore Integration:** Saves news into `artifacts/default-app-id/news` and movies/cast into `artifacts/default-app-id/movies` and `artifacts/default-app-id/celebrities`.
+- **Movie Database Automation:** Runs at midnight IST (`00:00`) and on startup to backfill past and upcoming movies across Tollywood, Bollywood, Kollywood, Sandalwood, Mollywood, Hollywood, and Pan India (TMDB API primary + Wikipedia/IMDb Suggest fallback), updating missing posters, trailers, OTT links, box office, and cast.
+- **Duplicate Prevention:** Checks Firestore for existing articles and movies before inserting, and enriches existing movies with newly available metadata.
+- **Automation:** Uses `APScheduler` (`9:00, 15:00, 21:00` IST for news; `00:00` IST for movies).
 
 ## Setup & Installation
 
