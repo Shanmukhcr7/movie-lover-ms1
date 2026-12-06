@@ -1,9 +1,12 @@
 # AI Automated News Publisher
 
-A production-ready Python microservice that automatically fetches trending news from RSS feeds, rewrites and summarizes them using NVIDIA's AI endpoints (OpenAI SDK compatible), uploads images to Cloudflare R2, and stores the final structured documents directly into Firebase Firestore.
+A production-ready Python microservice that automatically fetches trending news from RSS feeds and Google Trends, rewrites and summarizes them using NVIDIA's AI endpoints (OpenAI SDK compatible), uploads images to Cloudflare R2, and stores the final structured documents directly into Firebase Firestore.
+
+See [DOCUMENTATION.md](DOCUMENTATION.md) for the full architecture, flowchart, sequence workflow, Firestore schema, and environment reference.
 
 ## Features
-- **RSS Fetching:** Pulls latest articles from multiple trusted news sources.
+- **RSS Fetching:** Pulls latest articles from 14 trusted news sources.
+- **Google Trends (4h + 24h):** Tracks past 4-hour and 24-hour Google Trends, prioritizes common hot topics active in both windows, and ingests trending RSS news items.
 - **Article Parsing:** Extracts full text and top images using `newspaper3k` (with `BeautifulSoup4` fallback).
 - **AI Rewriting:** Uses `nvidia/nemotron-3.5-bolt-e4b` (configurable via `MODEL_NAME`) via NVIDIA API to professionally rewrite, summarize, generate SEO slugs, and classify categories.
 - **Image Hosting:** Uploads extracted images to Cloudflare R2 and provides a public CDN URL.
