@@ -275,9 +275,12 @@ Documents are inserted into `artifacts/default-app-id/news`:
 | `R2_PUBLIC_URL` | No | — | Public R2 CDN base URL |
 | `R2_ENDPOINT` | No | — | R2 S3 endpoint URL |
 | `MAX_ARTICLES_PER_SOURCE` | No | `5` | Max RSS entries fetched per source |
-| `ENABLE_GOOGLE_TRENDS` | No | `true` | Enable/disable 4h & 24h Google Trends scoring & RSS |
+| `NEWS_POSTS_PER_CYCLE` | No | `4` | Total articles published per news cycle (`9:00, 15:00, 21:00` IST) |
+| `ENABLE_GOOGLE_TRENDS` | No | `true` | Enable/disable 4h & 24h Google Trends scoring, RSS, and 4h scraping |
 | `TRENDS_GEOS` | No | `IN,US` | Comma-separated Google Trends country codes |
 | `MAX_TRENDS_ARTICLES_PER_GEO` | No | `10` | Max English news articles pulled per geo from Google Trends RSS |
+| `TRENDS_HOT_4H_POSTS_PER_CYCLE` | No | `2` | Dedicated past-4h Google Trends hot-topic posts guaranteed per cycle |
+| `TRENDS_HOT_4H_TOPICS_TO_SCRAPE` | No | `8` | Top past-4h hot topics scraped via news search each cycle |
 | `FETCH_INTERVAL_MINUTES` | No | `60` | Legacy config variable (scheduler uses cron `9,15,21` IST) |
 | `ENABLE_MOVIE_SYNC` | No | `true` | Enable/disable midnight movie backfill & sync job |
 | `MOVIE_SYNC_ON_STARTUP` | No | `true` | Also run movie sync once on startup in addition to 00:00 IST |

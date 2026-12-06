@@ -104,13 +104,19 @@ def run_job():
 
         existing_links = {a.get("link") for a in articles if a.get("link")}
         added_from_trends = 0
-        for t_art in trends_snapshot.get("rss_articles", []):
+
+        hot_4h_articles = google_trends.fetch_hot_4h_topic_articles(
+            trends_snapshot,
+            max_topics=Config.TRENDS_HOT_4H_TOPICS_TO_SCRAPE,
+            articles_per_topic=2,
+        )
+        for t_art in hot_4h_articles + trends_snapshot.get("rss_articles", []):
             if t_art.get("link") and t_art["link"] not in existing_links:
                 articles.append(t_art)
                 existing_links.add(t_art["link"])
                 added_from_trends += 1
         if added_from_trends:
-            logger.info(f"Added {added_from_trends} candidate articles from Google Trends RSS.")
+            logger.info(f"Added {added_from_trends} candidate articles from Google Trends (4h hot + RSS).")
 
     # 1. Filter out duplicates first
     new_articles = []
@@ -129,30 +135,67 @@ def run_job():
         new_articles = google_trends.score_articles_against_trends(new_articles, trends_snapshot)
         matched_count = sum(1 for a in new_articles if a.get("trend_score", 0) > 0)
         logger.info(f"Google Trends matched {matched_count} candidate articles.")
-        
-    # 2. Use AI to select ranked candidate stories (up to 8) so we still publish 3 if any source blocks scraping
-    target_publish_count = 3
-    selection_limit = min(8, len(new_articles))
-    logger.info("Using AI to select the top 3 news stories...")
-    top_indices = ai_writer.select_top_articles(new_articles, limit=selection_limit, trends_context=trends_context)
-    top_articles = [new_articles[i] for i in top_indices]
-    
-    logger.info(f"Selected top {len(top_articles)} candidate articles (publishing up to {target_publish_count}).")
-    
-    # 3. Process the selected articles until target_publish_count succeed
+
+    target_total = max(1, Config.NEWS_POSTS_PER_CYCLE)
+    target_hot_4h = min(Config.TRENDS_HOT_4H_POSTS_PER_CYCLE, target_total) if Config.ENABLE_GOOGLE_TRENDS else 0
+
     published_count = 0
-    for article in top_articles:
-        if published_count >= target_publish_count:
-            break
-        try:
-            if process_single_article(article):
-                published_count += 1
-            # Sleep slightly to avoid rate limiting
-            time.sleep(2)
-        except Exception as e:
-            logger.error(f"Unhandled error processing article {article.get('title')}: {e}")
+    published_links = set()
+    published_trend_topics = set()
+
+    # 2A. Guarantee dedicated past-4h Google Trends hot-topic posts
+    if target_hot_4h > 0:
+        hot_4h_candidates = [a for a in new_articles if a.get("from_hot_4h_trends")]
+        logger.info(f"Publishing up to {target_hot_4h} dedicated past-4h Google Trends stories from {len(hot_4h_candidates)} candidates...")
+        hot_4h_published = 0
+        for article in hot_4h_candidates:
+            if hot_4h_published >= target_hot_4h or published_count >= target_total:
+                break
+            origin_topic = (article.get("trend_origin_topic") or "").lower()
+            if origin_topic and origin_topic in published_trend_topics:
+                continue
+            try:
+                if process_single_article(article):
+                    hot_4h_published += 1
+                    published_count += 1
+                    published_links.add(article.get("link"))
+                    if origin_topic:
+                        published_trend_topics.add(origin_topic)
+                time.sleep(2)
+            except Exception as e:
+                logger.error(f"Unhandled error processing 4h trend article {article.get('title')}: {e}")
+
+    # 2B. Fill remaining slots via AI top story selection from remaining candidates
+    remaining_candidates = [
+        a for a in new_articles
+        if a.get("link") not in published_links
+        and (a.get("trend_origin_topic") or "").lower() not in published_trend_topics
+        and not ({m.lower() for m in (a.get("trend_matches") or [])} & published_trend_topics)
+    ]
+    remaining_slots = target_total - published_count
+    if remaining_slots > 0 and remaining_candidates:
+        selection_limit = min(8, len(remaining_candidates))
+        logger.info(f"Using AI to select up to {remaining_slots} additional top news stories...")
+        top_indices = ai_writer.select_top_articles(
+            remaining_candidates,
+            limit=selection_limit,
+            trends_context=trends_context,
+        )
+        top_articles = [remaining_candidates[i] for i in top_indices]
+        logger.info(f"Selected {len(top_articles)} candidate articles (publishing up to {remaining_slots}).")
+
+        for article in top_articles:
+            if published_count >= target_total:
+                break
+            try:
+                if process_single_article(article):
+                    published_count += 1
+                    published_links.add(article.get("link"))
+                time.sleep(2)
+            except Exception as e:
+                logger.error(f"Unhandled error processing article {article.get('title')}: {e}")
             
-    logger.info("Finished news fetching cycle.")
+    logger.info(f"Finished news fetching cycle (published {published_count} articles).")
 
 if __name__ == "__main__":
     from app.scheduler import start_scheduler

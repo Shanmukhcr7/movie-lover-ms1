@@ -31,9 +31,12 @@ class Config:
 
     FETCH_INTERVAL_MINUTES = int(os.getenv("FETCH_INTERVAL_MINUTES", "60"))
     MAX_ARTICLES_PER_SOURCE = int(os.getenv("MAX_ARTICLES_PER_SOURCE", "5"))
+    NEWS_POSTS_PER_CYCLE = int(os.getenv("NEWS_POSTS_PER_CYCLE", "4"))
     ENABLE_GOOGLE_TRENDS = os.getenv("ENABLE_GOOGLE_TRENDS", "true").lower() == "true"
     TRENDS_GEOS = [g.strip().upper() for g in os.getenv("TRENDS_GEOS", "IN,US").split(",") if g.strip()]
     MAX_TRENDS_ARTICLES_PER_GEO = int(os.getenv("MAX_TRENDS_ARTICLES_PER_GEO", "10"))
+    TRENDS_HOT_4H_POSTS_PER_CYCLE = int(os.getenv("TRENDS_HOT_4H_POSTS_PER_CYCLE", "2"))
+    TRENDS_HOT_4H_TOPICS_TO_SCRAPE = int(os.getenv("TRENDS_HOT_4H_TOPICS_TO_SCRAPE", "8"))
 
     # Movie Automation Settings
     ENABLE_MOVIE_SYNC = os.getenv("ENABLE_MOVIE_SYNC", "true").lower() == "true"

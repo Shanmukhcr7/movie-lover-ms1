@@ -1,5 +1,6 @@
 import json
 import re
+import urllib.parse
 import xml.etree.ElementTree as ET
 import requests
 from app.config import Config
@@ -15,6 +16,7 @@ STOPWORDS = {
 
 EXCLUDED_TREND_NEWS_DOMAINS = (
     "reutersconnect.com",
+    "msn.com",
     "espn.com/nba/game",
     "espn.com/nfl/game",
     "espn.com/mlb/game",
@@ -141,6 +143,97 @@ class GoogleTrendsClient:
         except Exception as e:
             logger.warning(f"Failed to fetch Google Trends RSS for {geo}: {e}")
             return []
+
+    def fetch_hot_4h_topic_articles(
+        self,
+        snapshot: dict,
+        max_topics: int = 8,
+        articles_per_topic: int = 2,
+    ) -> list[dict]:
+        """
+        Scrapes fresh news article links for the top hot topics from the past 4 hours
+        (prioritizing topics that are also common across the past 24 hours).
+        """
+        if not snapshot:
+            return []
+
+        ordered_topics = []
+        seen_topic_keys = set()
+
+        for t in snapshot.get("common_hot_topics", []):
+            title = t.get("title", "").strip()
+            if title and _is_mostly_english(title) and title.lower() not in seen_topic_keys:
+                seen_topic_keys.add(title.lower())
+                ordered_topics.append({
+                    "title": title,
+                    "windows": ["4h", "24h"],
+                    "volume": t.get("volume_4h", 0),
+                    "geos": t.get("geos", []),
+                })
+
+        for t in snapshot.get("hot_4h_topics", []):
+            title = t.get("title", "").strip()
+            if title and _is_mostly_english(title) and title.lower() not in seen_topic_keys:
+                seen_topic_keys.add(title.lower())
+                ordered_topics.append({
+                    "title": title,
+                    "windows": ["4h"],
+                    "volume": t.get("volume", 0),
+                    "geos": t.get("geos", []),
+                })
+
+        articles = []
+        seen_links = set()
+
+        for topic in ordered_topics[:max_topics]:
+            query_str = urllib.parse.quote(topic["title"])
+            rss_url = f"https://www.bing.com/news/search?q={query_str}&format=rss"
+            try:
+                resp = requests.get(rss_url, headers=self.REQUEST_HEADERS, timeout=10)
+                if not resp.ok:
+                    continue
+                root = ET.fromstring(resp.content)
+                picked_for_topic = 0
+
+                for item in root.findall("./channel/item"):
+                    raw_link = (item.findtext("link") or "").strip()
+                    qs = urllib.parse.parse_qs(urllib.parse.urlparse(raw_link).query)
+                    real_url = (qs.get("url", [raw_link])[0] or "").strip()
+                    news_title = (item.findtext("title") or "").strip()
+                    pub_date = (item.findtext("pubDate") or "").strip()
+                    source_name = (
+                        item.findtext("{http://www.bing.com/schemas/news}Source")
+                        or urllib.parse.urlparse(real_url).netloc.replace("www.", "")
+                        or "Google Trends 4h"
+                    )
+
+                    if not news_title or not real_url or real_url in seen_links:
+                        continue
+                    if any(dom in real_url.lower() for dom in EXCLUDED_TREND_NEWS_DOMAINS):
+                        continue
+                    if not _is_mostly_english(news_title):
+                        continue
+
+                    seen_links.add(real_url)
+                    articles.append({
+                        "source": source_name,
+                        "title": news_title,
+                        "link": real_url,
+                        "published": pub_date,
+                        "from_google_trends": True,
+                        "from_hot_4h_trends": True,
+                        "trend_origin_topic": topic["title"],
+                        "trend_origin_windows": topic["windows"],
+                        "trend_origin_volume": topic["volume"],
+                    })
+                    picked_for_topic += 1
+                    if picked_for_topic >= articles_per_topic:
+                        break
+            except Exception as e:
+                logger.warning(f"Failed scraping 4h trend news for '{topic['title']}': {e}")
+
+        logger.info(f"Scraped {len(articles)} news articles for top {min(max_topics, len(ordered_topics))} past-4h Google Trends topics.")
+        return articles
 
     def get_trending_snapshot(self) -> dict:
         """
@@ -332,8 +425,14 @@ class GoogleTrendsClient:
             matched_topics = []
             matched_windows = set()
 
-            # Boost articles pulled directly from Google Trends RSS
-            if article.get("from_google_trends"):
+            # Boost articles pulled directly from Google Trends (especially 4h hot topics)
+            if article.get("from_hot_4h_trends"):
+                total_score += 200.0 + min(article.get("trend_origin_volume", 0), 500_000) / 1000.0
+                origin_topic = article.get("trend_origin_topic")
+                if origin_topic and _is_mostly_english(origin_topic):
+                    matched_topics.append(origin_topic)
+                matched_windows.update(article.get("trend_origin_windows") or ["4h"])
+            elif article.get("from_google_trends"):
                 total_score += 80.0
                 origin_topic = article.get("trend_origin_topic")
                 if origin_topic and _is_mostly_english(origin_topic):
