@@ -9,6 +9,7 @@ from app.category_classifier import category_classifier
 from app.r2_uploader import r2_uploader
 from app.firebase_client import firebase_client
 from app.slug_generator import slug_generator
+from app.google_trends import google_trends
 
 def process_single_article(article_meta: dict):
     source = article_meta["source"]
@@ -34,7 +35,11 @@ def process_single_article(article_meta: dict):
     author = ", ".join(parsed["authors"]) if parsed["authors"] else source
     
     # 3. AI Rewrite & Classify
-    rewrite_result = ai_writer.rewrite_article(title, original_text)
+    rewrite_result = ai_writer.rewrite_article(
+        title,
+        original_text,
+        trending_keywords=article_meta.get("trend_matches"),
+    )
     if not rewrite_result["success"]:
         logger.warning(f"Skipping {title} - AI rewrite failed")
         return
@@ -75,6 +80,7 @@ def process_single_article(article_meta: dict):
         "sourceUrl": url,
         "seoSlug": slug,
         "keywords": keywords,
+        "trendingTopics": article_meta.get("trend_matches", []),
         "automated": True,
         "publishedAutomatically": True,
         "isPromotion": False,
@@ -88,9 +94,24 @@ def process_single_article(article_meta: dict):
 def run_job():
     logger.info("Starting news fetching cycle...")
     articles = rss_fetcher.fetch_feeds()
-    
-    logger.info(f"Found {len(articles)} total articles from feeds.")
-    
+    logger.info(f"Found {len(articles)} total articles from RSS feeds.")
+
+    trends_snapshot = None
+    trends_context = ""
+    if Config.ENABLE_GOOGLE_TRENDS:
+        trends_snapshot = google_trends.get_trending_snapshot()
+        trends_context = google_trends.format_prompt_context(trends_snapshot)
+
+        existing_links = {a.get("link") for a in articles if a.get("link")}
+        added_from_trends = 0
+        for t_art in trends_snapshot.get("rss_articles", []):
+            if t_art.get("link") and t_art["link"] not in existing_links:
+                articles.append(t_art)
+                existing_links.add(t_art["link"])
+                added_from_trends += 1
+        if added_from_trends:
+            logger.info(f"Added {added_from_trends} candidate articles from Google Trends RSS.")
+
     # 1. Filter out duplicates first
     new_articles = []
     for article in articles:
@@ -103,10 +124,15 @@ def run_job():
     if not new_articles:
         logger.info("No new articles to process. Finishing cycle.")
         return
+
+    if trends_snapshot:
+        new_articles = google_trends.score_articles_against_trends(new_articles, trends_snapshot)
+        matched_count = sum(1 for a in new_articles if a.get("trend_score", 0) > 0)
+        logger.info(f"Google Trends matched {matched_count} candidate articles.")
         
     # 2. Use AI to select the top 3 most important news
     logger.info("Using AI to select the top 3 news stories...")
-    top_indices = ai_writer.select_top_articles(new_articles, limit=3)
+    top_indices = ai_writer.select_top_articles(new_articles, limit=3, trends_context=trends_context)
     top_articles = [new_articles[i] for i in top_indices]
     
     logger.info(f"Selected top {len(top_articles)} articles.")

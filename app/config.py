@@ -31,6 +31,9 @@ class Config:
 
     FETCH_INTERVAL_MINUTES = int(os.getenv("FETCH_INTERVAL_MINUTES", "60"))
     MAX_ARTICLES_PER_SOURCE = int(os.getenv("MAX_ARTICLES_PER_SOURCE", "5"))
+    ENABLE_GOOGLE_TRENDS = os.getenv("ENABLE_GOOGLE_TRENDS", "true").lower() == "true"
+    TRENDS_GEOS = [g.strip().upper() for g in os.getenv("TRENDS_GEOS", "IN,US").split(",") if g.strip()]
+    MAX_TRENDS_ARTICLES_PER_GEO = int(os.getenv("MAX_TRENDS_ARTICLES_PER_GEO", "10"))
 
     NEWS_SITES_RSS = {
         "India Today": "https://www.indiatoday.in/rss/home",

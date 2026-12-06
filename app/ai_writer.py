@@ -11,7 +11,7 @@ class AIWriter:
         )
         self.model = Config.MODEL_NAME
 
-    def rewrite_article(self, original_title: str, original_text: str) -> dict:
+    def rewrite_article(self, original_title: str, original_text: str, trending_keywords: list | None = None) -> dict:
         """
         Rewrites the article, generates a summary, an SEO title, and keywords.
         Expects a JSON response from the model.
@@ -28,7 +28,11 @@ class AIWriter:
             "Do not include Markdown blocks like ```json in your response. Just the raw JSON object."
         )
 
-        user_prompt = f"Original Title: {original_title}\n\nOriginal Text:\n{original_text[:4000]}" # Limit text to avoid token limits
+        trends_hint = ""
+        if trending_keywords:
+            trends_hint = f"\nTrending Google Search Topics (use naturally for SEO only if factual and relevant): {', '.join(trending_keywords)}"
+
+        user_prompt = f"Original Title: {original_title}{trends_hint}\n\nOriginal Text:\n{original_text[:4000]}" # Limit text to avoid token limits
 
         for attempt in range(2):
             try:
@@ -71,7 +75,7 @@ class AIWriter:
                 logger.error(f"AI rewriting failed: {e}")
                 return {"success": False, "error": str(e)}
 
-    def select_top_articles(self, articles: list, limit: int = 3) -> list:
+    def select_top_articles(self, articles: list, limit: int = 3, trends_context: str = "") -> list:
         """
         Uses AI to select the top `limit` most important/breaking news articles from a list.
         Expects a list of dictionaries with 'title' and 'source'.
@@ -80,18 +84,31 @@ class AIWriter:
         if len(articles) <= limit:
             return list(range(len(articles)))
 
+        candidates = articles[:50]
         articles_text = ""
-        for i, article in enumerate(articles):
-            articles_text += f"[{i}] {article['title']} (Source: {article['source']})\n"
+        for i, article in enumerate(candidates):
+            trend_badge = ""
+            if article.get("trend_matches"):
+                windows = "+".join(article.get("trend_windows") or []) or "rss"
+                trend_badge = f" [TRENDS MATCH ({windows}): {', '.join(article['trend_matches'][:2])}]"
+            elif article.get("from_google_trends"):
+                trend_badge = f" [GOOGLE TRENDS NEWS: {article.get('trend_origin_topic', '')}]"
+            articles_text += f"[{i}] {article['title']} (Source: {article['source']}){trend_badge}\n"
 
         system_prompt = (
             "You are a senior news editor. Your job is to select the most important, trending, and breaking news stories from a list of articles. "
-            f"Select exactly {limit} articles. Return your selection as a strictly valid JSON object with a single key 'selected_indices' "
+            "Strongly prioritize stories that match live Google Trends — especially COMMON HOT TOPICS trending across both the past 4 hours and 24 hours, as well as high-volume 4h/24h topics. "
+            f"Select exactly {limit} distinct articles covering different news events (do not pick multiple articles about the same story). "
+            "Return your selection as a strictly valid JSON object with a single key 'selected_indices' "
             "which contains an array of the integer indices of your chosen articles. "
             "Do not include Markdown blocks like ```json in your response. Just the raw JSON object."
         )
 
-        user_prompt = f"Please select the top {limit} most important news articles from the following list:\n\n{articles_text}"
+        trends_block = f"\n\nLive Google Trends Context (4h & 24h):\n{trends_context}\n" if trends_context else ""
+        user_prompt = (
+            f"Please select the top {limit} most important and trending news articles from the following list:{trends_block}\n"
+            f"Candidate Articles:\n{articles_text}"
+        )
 
         for attempt in range(2):
             try:
@@ -120,7 +137,7 @@ class AIWriter:
                 indices = result.get("selected_indices", [])
                 
                 if isinstance(indices, list) and len(indices) > 0:
-                    valid_indices = [idx for idx in indices if isinstance(idx, int) and 0 <= idx < len(articles)]
+                    valid_indices = [idx for idx in indices if isinstance(idx, int) and 0 <= idx < len(candidates)]
                     if valid_indices:
                         return valid_indices[:limit]
                 
