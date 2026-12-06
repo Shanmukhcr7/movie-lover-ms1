@@ -11,7 +11,7 @@ from app.firebase_client import firebase_client
 from app.slug_generator import slug_generator
 from app.google_trends import google_trends
 
-def process_single_article(article_meta: dict):
+def process_single_article(article_meta: dict) -> bool:
     source = article_meta["source"]
     title = article_meta["title"]
     url = article_meta["link"]
@@ -22,13 +22,13 @@ def process_single_article(article_meta: dict):
     norm_title = duplicate_checker.normalize_string(title)
     if duplicate_checker.is_duplicate(url, norm_title):
         logger.info(f"Skipping duplicate: {title}")
-        return
+        return False
         
     # 2. Extract content
     parsed = article_parser.parse(url)
     if not parsed["success"]:
         logger.warning(f"Skipping {title} - failed to extract content")
-        return
+        return False
         
     original_text = parsed["text"]
     original_image = parsed["top_image"]
@@ -42,7 +42,7 @@ def process_single_article(article_meta: dict):
     )
     if not rewrite_result["success"]:
         logger.warning(f"Skipping {title} - AI rewrite failed")
-        return
+        return False
         
     ai_data = rewrite_result["data"]
     seo_title = ai_data.get("seo_title", title)
@@ -89,7 +89,7 @@ def process_single_article(article_meta: dict):
         # createdAt and updatedAt are handled by firebase_client
     }
     
-    firebase_client.insert_news_document(doc_data)
+    return bool(firebase_client.insert_news_document(doc_data))
 
 def run_job():
     logger.info("Starting news fetching cycle...")
@@ -130,17 +130,23 @@ def run_job():
         matched_count = sum(1 for a in new_articles if a.get("trend_score", 0) > 0)
         logger.info(f"Google Trends matched {matched_count} candidate articles.")
         
-    # 2. Use AI to select the top 3 most important news
+    # 2. Use AI to select ranked candidate stories (up to 8) so we still publish 3 if any source blocks scraping
+    target_publish_count = 3
+    selection_limit = min(8, len(new_articles))
     logger.info("Using AI to select the top 3 news stories...")
-    top_indices = ai_writer.select_top_articles(new_articles, limit=3, trends_context=trends_context)
+    top_indices = ai_writer.select_top_articles(new_articles, limit=selection_limit, trends_context=trends_context)
     top_articles = [new_articles[i] for i in top_indices]
     
-    logger.info(f"Selected top {len(top_articles)} articles.")
+    logger.info(f"Selected top {len(top_articles)} candidate articles (publishing up to {target_publish_count}).")
     
-    # 3. Process the selected articles
+    # 3. Process the selected articles until target_publish_count succeed
+    published_count = 0
     for article in top_articles:
+        if published_count >= target_publish_count:
+            break
         try:
-            process_single_article(article)
+            if process_single_article(article):
+                published_count += 1
             # Sleep slightly to avoid rate limiting
             time.sleep(2)
         except Exception as e:

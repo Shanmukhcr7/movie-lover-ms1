@@ -119,7 +119,7 @@ class AIWriter:
                         {"role": "user", "content": user_prompt}
                     ],
                     temperature=0.1,
-                    max_tokens=150,
+                    max_tokens=200,
                     response_format={"type": "json_object"},
                     stream=False
                 )

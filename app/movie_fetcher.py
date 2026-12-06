@@ -67,7 +67,10 @@ class MovieFetcher:
     REQUEST_HEADERS = {
         "User-Agent": "MovieReporterBot/1.0 (https://movielovers.in)"
     }
-    TMDB_BASE = "https://api.themoviedb.org/3"
+    TMDB_BASES = (
+        "https://api.tmdb.org/3",
+        "https://api.themoviedb.org/3",
+    )
     TMDB_IMG_BASE = "https://image.tmdb.org/t/p/w780"
     TMDB_PROFILE_BASE = "https://image.tmdb.org/t/p/w300"
 
@@ -75,6 +78,7 @@ class MovieFetcher:
         self.session = requests.Session()
         self.session.headers.update(self.REQUEST_HEADERS)
         self._person_image_cache: dict[str, str] = {}
+        self._preferred_tmdb_base: str | None = None
 
     def fetch_movies(self, existing_movies: dict | None = None) -> list[dict]:
         """
@@ -85,10 +89,13 @@ class MovieFetcher:
         existing_by_tmdb = (existing_movies or {}).get("by_tmdb", {})
 
         if Config.TMDB_API_KEY:
-            logger.info("Using TMDB API as primary movie data source (with Wikipedia box-office fallback).")
-            return self._fetch_from_tmdb(existing_by_title, existing_by_tmdb)
+            logger.info("Using TMDB API as primary movie data source (with Wikipedia fallback).")
+            tmdb_movies = self._fetch_from_tmdb(existing_by_title, existing_by_tmdb)
+            if tmdb_movies:
+                return tmdb_movies
+            logger.warning("TMDB returned 0 movies; falling back to Wikipedia + IMDb Suggest pipeline.")
 
-        logger.info("TMDB_API_KEY not configured; using Wikipedia + IMDb Suggest movie pipeline.")
+        logger.info("Using Wikipedia + IMDb Suggest movie pipeline.")
         return self._fetch_from_wikipedia(existing_by_title)
 
     # ------------------------------------------------------------------
@@ -96,9 +103,31 @@ class MovieFetcher:
     # ------------------------------------------------------------------
     def _tmdb_get(self, path: str, params: dict | None = None) -> dict:
         query = {"api_key": Config.TMDB_API_KEY, **(params or {})}
-        resp = self.session.get(f"{self.TMDB_BASE}{path}", params=query, timeout=15)
-        resp.raise_for_status()
-        return resp.json()
+        bases = (
+            [self._preferred_tmdb_base] + [b for b in self.TMDB_BASES if b != self._preferred_tmdb_base]
+            if self._preferred_tmdb_base
+            else list(self.TMDB_BASES)
+        )
+        last_err = None
+        for base in bases:
+            for _attempt in range(2):
+                try:
+                    resp = self.session.get(
+                        f"{base}{path}",
+                        params=query,
+                        headers={"Accept": "application/json"},
+                        timeout=15,
+                    )
+                    if resp.status_code == 401:
+                        raise PermissionError("TMDB API key unauthorized (401)")
+                    resp.raise_for_status()
+                    self._preferred_tmdb_base = base
+                    return resp.json()
+                except PermissionError:
+                    raise
+                except Exception as e:
+                    last_err = e
+        raise last_err
 
     def _fetch_from_tmdb(self, existing_by_title: dict, existing_by_tmdb: dict) -> list[dict]:
         now = datetime.now(timezone.utc)
@@ -130,6 +159,9 @@ class MovieFetcher:
                     if not results:
                         break
                     candidates.extend(results)
+                except PermissionError as e:
+                    logger.warning(f"TMDB authentication failed: {e}")
+                    return []
                 except Exception as e:
                     logger.warning(f"TMDB discover failed for {industry} page {page}: {e}")
                     break

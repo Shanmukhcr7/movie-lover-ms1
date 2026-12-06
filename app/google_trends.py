@@ -15,6 +15,9 @@ STOPWORDS = {
 
 EXCLUDED_TREND_NEWS_DOMAINS = (
     "reutersconnect.com",
+    "espn.com/nba/game",
+    "espn.com/nfl/game",
+    "espn.com/mlb/game",
 )
 
 
