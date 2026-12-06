@@ -45,7 +45,10 @@ def process_single_article(article_meta: dict):
     content = ai_data.get("content", original_text)
     
     # Append Copyright / Original Source Credit
-    content += f"\n\n---\n**Disclaimer:** *This article was originally published by {source}. Read the original article [here]({url}).*"
+    content += (
+        f'<hr /><p><strong>Disclaimer:</strong> <em>This article was originally published by {source}. '
+        f'Read the original article <a href="{url}" target="_blank" rel="noopener noreferrer">here</a>.</em></p>'
+    )
 
     keywords = ai_data.get("keywords", [])
     
